@@ -18,4 +18,4 @@ Der Server würfelt und prüft jeden Zug. Räume, in denen drei Tage nichts pass
 
 ## Konto (freiwillig)
 
-Anmeldung mit E-Mail und Passwort, dazu Google, sobald es in Supabase eingeschaltet ist. Mit Konto werden online beendete Spiele, Siege und der Bestwert gezählt (Tabelle `stats`, nur für das eigene Konto lesbar). Wer sein Konto löscht, löscht auch die Statistik.
+Anmeldung mit E-Mail und Passwort und einem Benutzernamen, den es nur einmal gibt, dazu Google, sobald es in Supabase eingeschaltet ist. Mit Konto werden online beendete Spiele, Siege und der Bestwert gezählt (Tabelle `stats`, nur für das eigene Konto lesbar). Wer sein Konto löscht, löscht auch die Statistik.

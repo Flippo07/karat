@@ -3,8 +3,9 @@ import { handle } from "./core.js";
 const URL_ = Deno.env.get("SUPABASE_URL"), KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, apikey, authorization", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
 const H = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
-async function db(path, method = "GET", body, prefer = "return=representation") {
-  const r = await fetch(`${URL_}/rest/v1/rooms${path}`, { method, headers: { ...H, Prefer: prefer }, body: body && JSON.stringify(body) });
+async function db(path, method, body, prefer) { return table("rooms", path, method, body, prefer); }
+async function table(name, path, method = "GET", body, prefer = "return=representation") {
+  const r = await fetch(`${URL_}/rest/v1/${name}${path}`, { method, headers: { ...H, Prefer: prefer }, body: body && JSON.stringify(body) });
   if (r.status === 409) return null;
   if (!r.ok) throw new Error(`db ${r.status} ${await r.text()}`);
   return r.status === 204 ? [] : r.json();
@@ -16,6 +17,9 @@ const store = {
   insert: async (row) => !!(await db("", "POST", row)),
   get: async (code) => (await db(`?code=eq.${code}&select=*`))[0],
   update: async (code, v, state, tokens) => (await db(`?code=eq.${code}&version=eq.${v}`, "PATCH", { state, tokens, version: v + 1, updated_at: new Date().toISOString() })).length === 1,
+  nameOf: async (uid) => (await table("profiles", `?user_id=eq.${uid}&select=username`))[0]?.username,
+  nameTaken: async (n) => (await table("profiles", `?username_key=eq.${encodeURIComponent(n.toLowerCase())}&select=user_id`)).length > 0,
+  setName: async (uid, username) => !!(await table("profiles", "?on_conflict=user_id", "POST", { user_id: uid, username, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=representation")),
   remove: (code) => db(`?code=eq.${code}`, "DELETE"),
 };
 async function account(token) {

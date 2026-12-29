@@ -195,15 +195,21 @@ function act(o){if(NET){send({do:'place',o,roll:S.roll,phase:S.phase});return}hi
 function undo(){if(!hist.length)return;S=JSON.parse(hist.pop());note='';step()}
 
 /* Online-Verbindung */
-let me=null,ways={},stat=null,cardMode='';
-const nameOf=u=>(u.user_metadata?.full_name||u.user_metadata?.name||'').trim();
+let me=null,uname='',ways={},stat=null,cardMode='';
 let libP;const lib=()=>libP??=(window.supabase?Promise.resolve():new Promise((ok,no)=>{const t=document.createElement('script');t.src=API.lib||'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';t.onload=ok;t.onerror=()=>{libP=null;no(new Error('Bibliothek nicht geladen'))};document.head.append(t)}))
   .then(()=>{if(sb)return;sb=window.supabase.createClient(API.base,API.key);
     sb.auth.onAuthStateChange((ev,ses)=>{const u=ses?.user||null,neu=u&&(!me||me.id!==u.id);me=u;
-      if(neu){stat=null;if(nameOf(u)&&(!nick()||nick()==='Gast'))put('nick',nameOf(u).slice(0,14))}
+      if(neu||!u){stat=null;uname=u?get('uname','').split('|')[0]===u.id?get('uname','').split('|')[1]:'':''}
       setTimeout(()=>{if(ev==='PASSWORD_RECOVERY')auth('new');else if(ev==='SIGNED_OUT'){stat=null}
         if(screen==='start')render();if(me&&!stat)loadStat()},0)})});
-async function loadStat(){const id=me?.id;if(!id)return;const {data,error}=await sb.from('stats').select('games,wins,best').maybeSingle();if(me?.id!==id||error)return;stat=data||{games:0,wins:0,best:null};if(dlg.open&&cardMode==='account')auth('account')}
+async function loadStat(){const id=me?.id;if(!id)return;
+  const [p,t]=await Promise.all([sb.from('profiles').select('username').maybeSingle(),sb.from('stats').select('games,wins,best').maybeSingle()]);if(me?.id!==id)return;
+  if(!t.error)stat=t.data||{games:0,wins:0,best:null};
+  if(!p.error){if(p.data)setU(p.data.username);else{const w=me.user_metadata?.username;let ok=false;
+    if(w)try{setU((await call({do:'username',name:w,account:await jwt()})).username);ok=true}catch{}
+    if(!ok&&me?.id===id&&screen==='start'&&!(dlg.open&&cardMode==='new'))auth('name',w?'Der Name „'+w+'“ ist inzwischen vergeben. Such dir einen anderen aus.':'Such dir noch einen Benutzernamen aus.')}}
+  if(dlg.open&&cardMode==='account')auth('account')}
+function setU(n){uname=n;put('uname',me.id+'|'+n);if(screen==='start'&&!dlg.open)render();else if(screen==='start'&&$('#acc'))$('#acc').textContent=n}
 const jwt=async()=>me?(await sb.auth.getSession()).data.session?.access_token:undefined;
 /* Anmeldung: gleiche Regeln wie bei Uni Do */
 const pwOk=p=>p.length>=9&&/[^A-Za-z0-9ÄÖÜäöüß\s]/.test(p);
@@ -223,16 +229,16 @@ const RULE='<p class="hint">Mindestens 9 Zeichen und ein Satz- oder Sonderzeiche
 function auth(mode,text='',good=false){
   const mail=$('#a-mail')?.value||'';cardMode=mode;
   const seg=['login','signup'].includes(mode)?`<div class="seg2" role="group" aria-label="Anmelden oder registrieren">${[['login','Anmelden'],['signup','Registrieren']].map(([m,t])=>`<button type="button" data-auth="${m}" aria-pressed="${m===mode}">${t}</button>`).join('')}</div>`:'';
-  const T={login:'Willkommen zurück',signup:'Neues Konto',forgot:'Passwort vergessen?',new:'Neues Passwort',account:nameOf(me||{})||'Dein Konto',name:'Dein Name',gone:'Konto löschen?'}[mode];
+  const T={login:'Willkommen zurück',signup:'Neues Konto',forgot:'Passwort vergessen?',new:'Neues Passwort',account:uname||'Dein Konto',name:'Dein Benutzername',gone:'Konto löschen?'}[mode];
   const send=t=>`<button class="main" id="a-go">${t}</button>`,back=(m,t='Zurück')=>`<button type="button" class="quiet" data-auth="${m}">${t}</button>`;
   const google=t=>ways.google?`<div class="or">oder</div><button type="button" id="a-google">Mit Google ${t}</button>`:'';
   const B={login:()=>fld('a-mail','E-Mail','email','email','deine@email.de',mail)+fld('a-pw','Passwort','password','current-password')+send('Anmelden')+back('forgot','Passwort vergessen?')+google('anmelden'),
-   signup:()=>fld('a-name','Name (optional)','text','given-name','Vorname oder Spitzname')+fld('a-mail','E-Mail','email','email','deine@email.de',mail)+fld('a-pw','Passwort','password','new-password')+RULE+fld('a-pw2','Passwort wiederholen','password','new-password')+send('Konto erstellen')+google('registrieren')+'<p class="hint">Gespeichert werden deine E-Mail, dein Name, dein verschlüsseltes Passwort und deine Online-Ergebnisse, bei Supabase in Frankfurt. Du kannst dein Konto jederzeit löschen.</p>',
+   signup:()=>fld('a-name','Benutzername','text','username','So sehen dich die anderen')+fld('a-mail','E-Mail','email','email','deine@email.de',mail)+fld('a-pw','Passwort','password','new-password')+RULE+fld('a-pw2','Passwort wiederholen','password','new-password')+send('Konto erstellen')+google('registrieren')+'<p class="hint">Gespeichert werden deine E-Mail, dein Benutzername, dein verschlüsseltes Passwort und deine Online-Ergebnisse, bei Supabase in Frankfurt. Du kannst dein Konto jederzeit löschen.</p>',
    forgot:()=>'<p>Wir schicken dir einen Link, mit dem du ein neues Passwort festlegst.</p>'+fld('a-mail','E-Mail','email','email','deine@email.de',mail)+send('Link senden')+back('login'),
    new:()=>fld('a-pw','Neues Passwort','password','new-password')+RULE+fld('a-pw2','Passwort wiederholen','password','new-password')+send('Passwort speichern')+(me?back('account'):''),
-   name:()=>fld('a-name','So sehen dich die anderen','text','given-name','',nameOf(me))+send('Speichern')+back('account'),
+   name:()=>fld('a-name','So sehen dich die anderen','text','username','3 bis 14 Zeichen',uname)+send('Speichern')+back('account'),
    gone:()=>'<p>Dein Konto und deine Statistik werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>'+send('Endgültig löschen')+back('account','Abbrechen'),
-   account:()=>`<p class="hint">${esc(me.email||'')}</p><div class="stats">${[['Spiele',stat?.games],['Siege',stat?.wins],['Bestwert',stat?.best]].map(([l,v])=>`<div><b>${v??'–'}</b>${l}</div>`).join('')}</div><button type="button" class="main" id="close">Fertig</button><button type="button" data-auth="name">Name ändern</button><button type="button" data-auth="new">Passwort ${me.app_metadata?.providers?.includes('email')===false?'festlegen':'ändern'}</button><button type="button" id="a-out">Abmelden</button>`+back('gone','Konto löschen')}[mode]();
+   account:()=>`<p class="hint">${esc(me.email||'')}</p><div class="stats">${[['Spiele',stat?.games],['Siege',stat?.wins],['Bestwert',stat?.best]].map(([l,v])=>`<div><b>${v??'–'}</b>${l}</div>`).join('')}</div><button type="button" class="main" id="close">Fertig</button><button type="button" data-auth="name">Benutzername ändern</button><button type="button" data-auth="new">Passwort ${me.app_metadata?.providers?.includes('email')===false?'festlegen':'ändern'}</button><button type="button" id="a-out">Abmelden</button>`+back('gone','Konto löschen')}[mode]();
   show(`<form id="af" class="auth" novalidate><h2>${esc(T)}</h2>${seg}${text?`<p class="${good?'good':'err'}" role="status">${esc(text)}</p>`:''}${B}${mode==='account'||mode==='gone'||mode==='name'?'':'<button type="button" class="quiet" id="close">Schließen</button>'}</form>`)}
 async function submitAuth(){
   const v=k=>$('#a-'+k)?.value??'',mail=v('mail').trim(),pw=v('pw'),mode=cardMode,go=$('#a-go'),home_=location.origin+location.pathname;
@@ -241,13 +247,14 @@ async function submitAuth(){
   if(mode==='login'&&!pw)return say('Bitte gib dein Passwort ein.');
   if(mode==='signup'||mode==='new'){if(!pwOk(pw))return say('Das Passwort braucht mindestens 9 Zeichen und ein Satz- oder Sonderzeichen.');if(pw!==v('pw2'))return say('Die beiden Passwörter sind nicht gleich.')}
   go.disabled=true;
-  try{await lib();const A=sb.auth,ok=r=>{if(r.error)throw r.error;return r.data},name=v('name').trim().slice(0,14);
+  try{await lib();const A=sb.auth,ok=r=>{if(r.error)throw r.error;return r.data},name=v('name').trim();
     if(mode==='login'){ok(await A.signInWithPassword({email:mail,password:pw}));dlg.close()}
-    if(mode==='signup'){const d=ok(await A.signUp({email:mail,password:pw,options:{emailRedirectTo:home_,data:name?{full_name:name}:{}}}));if(name)put('nick',name);
+    if(mode==='signup'){if(!(await call({do:'name-free',name})).free)return say('Dieser Benutzername ist schon vergeben.');
+      const d=ok(await A.signUp({email:mail,password:pw,options:{emailRedirectTo:home_,data:{username:name}}}));
       if(d.session)dlg.close();else auth('login','Fast fertig: Bestätige den Link in deiner E-Mail und melde dich dann hier an. Schau auch im Spam-Ordner nach.',true)}
     if(mode==='forgot'){ok(await A.resetPasswordForEmail(mail,{redirectTo:home_}));say('Wenn es zu dieser Adresse ein Konto gibt, ist der Link unterwegs. Schau auch im Spam-Ordner nach.',true)}
     if(mode==='new'){ok(await A.updateUser({password:pw}));auth('account','Dein Passwort ist gespeichert.',true)}
-    if(mode==='name'){me=ok(await A.updateUser({data:{full_name:name}})).user;if(name)put('nick',name);auth('account','Dein Name ist gespeichert.',true)}
+    if(mode==='name'){setU((await call({do:'username',name,account:await jwt()})).username);auth('account','Dein Benutzername ist gespeichert.',true)}
     if(mode==='gone'){await call({do:'delete-account',account:await jwt()});await A.signOut({scope:'local'});dlg.close()}
     if(screen==='start')render()
   }catch(e){say(e.known?e.message:plain(e))}finally{if(go.isConnected)go.disabled=false}}
@@ -285,7 +292,7 @@ async function enter(b){if(busy)return;busy=true;err='';document.querySelectorAl
 const nick=()=>get('nick','');
 const online=()=>{const o=get('net',null);return `<section class="net"><h3>Online spielen</h3><p>Zwei bis fünf Personen, jeder am eigenen Gerät</p>
   ${o?'<button class="main" id="rejoin">Zurück in den Raum '+esc(o.code)+'</button>':''}
-  <label for="nick">Dein Name</label><input type="text" id="nick" maxlength="14" autocomplete="nickname" placeholder="Wie sollen dich die anderen sehen?" value="${esc(nick())}">
+  ${me&&uname?'<p>Du spielst als <b style="color:var(--ink)">'+esc(uname)+'</b></p>':'<label for="nick">Dein Name</label><input type="text" id="nick" maxlength="14" autocomplete="nickname" placeholder="Wie sollen dich die anderen sehen?" value="'+esc(nick())+'">'}
   <div class="duo"><button id="mk"${want?'':' class="main"'}>Raum erstellen</button><form id="jf"><input type="text" id="code" aria-label="Raumcode" placeholder="Raumcode" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(want)}"><button id="jn"${want?' class="main"':''}>Beitreten</button></form></div>
   <p class="err" role="alert">${esc(err)}</p></section>`};
 const link=()=>location.origin+location.pathname+'#raum-'+NET.code;
@@ -311,7 +318,7 @@ const SCENE=`<svg class="scene" viewBox="0 0 900 340" preserveAspectRatio="xMidY
 ${[[150,292,1.15,3],[262,300,.8,1],[352,296,1,2],[446,306,.7,0]].map(([x,y,k,c])=>`<g transform="translate(${x} ${y}) scale(${k})"><ellipse cx="14" cy="2" rx="74" ry="9" fill="#101830" opacity=".28"/><path d="M-34-118H34L62-78 0 0-62-78z" fill="var(--c${c})" stroke="var(--c${c})" stroke-width="13" stroke-linejoin="round"/><path d="M-34-118L-20-78H-62z" fill="#fff" opacity=".42"/><path d="M-34-118H0L-20-78z" fill="#fff" opacity=".6"/><path d="M0-118L20-78H-20z" fill="#fff" opacity=".26"/><path d="M0-118H34L20-78z" fill="#fff" opacity=".36"/><path d="M34-118L62-78H20z" fill="#fff" opacity=".12"/><path d="M-62-78H-20L0 0z" fill="#fff" opacity=".14"/><path d="M20-78H62L0 0z" fill="#000" opacity=".26"/><path d="M-20-78H20L0 0z" fill="#000" opacity=".07"/></g>`).join('')}</svg>`;
 function start(){
   const g=get('game',null),best=get('best',0);
-  app.innerHTML=`${API?`<button id="acc">${me?esc(nameOf(me)||'Konto'):'Anmelden'}</button>`:''}${SCENE}<main class="wrap stack"><div><h1>Karat</h1><p>Würfeln, Zahlen belegen, Reihen schließen. Wer die meisten Steine sammelt, ist im Vorteil.</p></div>
+  app.innerHTML=`${API?`<button id="acc">${me?esc(uname||'Konto'):'Anmelden'}</button>`:''}${SCENE}<main class="wrap stack"><div><h1>Karat</h1><p>Würfeln, Zahlen belegen, Reihen schließen. Wer die meisten Steine sammelt, ist im Vorteil.</p></div>
   ${g?'<button class="main" id="cont">Spiel fortsetzen</button>':''}
   ${API&&want?online():''}<section><h3>${API?'An einem Gerät spielen':'Wer spielt mit?'}</h3>${team.map((p,i)=>`<div class="pl"><input type="text" id="n${i}" data-n="${i}" maxlength="14" aria-label="Name ${i+1}" value="${esc(p.n)}"><select id="k${i}" data-k="${i}" aria-label="Art ${i+1}">${[['h','Mensch'],['1','KI, leicht'],['2','KI, clever']].map(([v,t])=>`<option value="${v}"${p.k===v?' selected':''}>${t}</option>`).join('')}</select><button class="quiet" id="d${i}" data-del="${i}" aria-label="${esc(p.n)} entfernen"${team.length<2?' disabled hidden':''}>×</button></div>`).join('')}
   ${team.length<5?'<button id="add" style="margin-top:8px">Mitspieler hinzufügen</button>':''}</section>
@@ -361,7 +368,7 @@ document.addEventListener('click',e=>{
   again(){S.p[S.cur].a=true;roll()},home(){dlg.close();home()},
   acc:()=>{auth(me?'account':'login');if(me)loadStat()},
   'a-google':()=>{if(want)sessionStorage.setItem('tagwerk.want',want);lib().then(()=>sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}})).then(r=>{if(r?.error)auth(cardMode,plain(r.error))},e=>auth(cardMode,plain(e)))},
-  'a-out':()=>{sb.auth.signOut({scope:'local'}).finally(()=>{me=null;stat=null;put('nick','');dlg.close();if(screen==='start')render()})},
+  'a-out':()=>{sb.auth.signOut({scope:'local'}).finally(()=>{me=null;stat=null;uname='';put('uname','');dlg.close();if(screen==='start')render()})},
   mk:()=>enter({do:'create',name:nick()}),rejoin:()=>{const o=get('net',null);if(o)enter({do:'get',...o})},ngo:()=>send({do:'start'}),nagain:()=>send({do:'again'}),nudge:()=>send({do:'nudge'}),
   leave(){dlg.close();send({do:'leave'});put('net',null);quit();render();scrollTo(0,0)},
   copy(){const f=$('#lk');const ok=()=>{t.textContent='Kopiert'};navigator.clipboard?.writeText(f.value).then(ok,()=>f.select())??f.select()},

@@ -105,6 +105,22 @@ export function results(S, tokens) {
 export async function handle(a, store, uid) {
   const seal = async (t) => (await hash(t)) + (uid ? `|${uid}` : "");
   if (!a || typeof a !== "object") fail("Ungültige Anfrage");
+  // Benutzernamen: gibt es nur einmal, Groß- und Kleinschreibung zählt nicht
+  if (a.do === "name-free" || a.do === "username") {
+    const name = String(a.name ?? "").trim();
+    if (!/^[A-Za-z0-9ÄÖÜäöüß._-]{3,14}$/.test(name)) fail("Der Benutzername braucht 3 bis 14 Zeichen: Buchstaben, Zahlen, Punkt oder Strich");
+    if (/^(du|gast.*|karat|admin)$/i.test(name)) fail("Dieser Benutzername ist nicht erlaubt");
+    if (a.do === "username") {
+      if (!uid) fail("Bitte melde dich neu an");
+      if (!(await store.setName(uid, name))) fail("Dieser Benutzername ist schon vergeben");
+      return { out: { username: name } };
+    }
+    return { out: { free: !(await store.nameTaken(name)) } };
+  }
+  if (a.do === "create" || a.do === "join") {
+    const own = uid && (await store.nameOf(uid)), want = clean(a.name);
+    a = { ...a, name: own || (await store.nameTaken(want) ? `${want.slice(0, 7)} (Gast)` : want) };
+  }
   const out = (code, S, version, me, token) => ({ code, version, seat: me, state: S, ...(token ? { token } : {}) });
   if (a.do === "create") {
     if (await store.count(60000) >= 20) fail("Gerade entstehen sehr viele Räume, versuch es gleich nochmal");
