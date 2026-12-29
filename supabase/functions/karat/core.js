@@ -91,14 +91,25 @@ function play(S, me, a, idle) {
   fail("Unbekannte Aktion");
 }
 
+// Platzschlüssel: "hash" oder "hash|konto-id"
+const uidOf = (t) => t.split("|")[1];
+const score = (p) => [0, 1, 2, 3].reduce((s, r) => { const n = p.m[r].length + (p.l[r] ? 1 : 0); return s + (n * (n + 1)) / 2; }, 0) - 5 * p.x;
+export function results(S, tokens) {
+  if (S.shut.filter(Boolean).length < 2 && !S.p.some((p) => p.x > 3)) return []; // abgebrochene Spiele zählen nicht
+  const top = Math.max(...S.p.filter((p) => !p.gone).map(score));
+  return S.p.map((p, i) => ({ uid: uidOf(tokens[i]), score: score(p), won: !p.gone && score(p) === top }))
+    .filter((r, i, all) => r.uid && all.findIndex((x) => x.uid === r.uid) === i);
+}
+
 // store: count(sinceMs), clean(), insert(row), get(code), update(code, version, state, tokens), remove(code)
-export async function handle(a, store) {
+export async function handle(a, store, uid) {
+  const seal = async (t) => (await hash(t)) + (uid ? `|${uid}` : "");
   if (!a || typeof a !== "object") fail("Ungültige Anfrage");
   const out = (code, S, version, me, token) => ({ code, version, seat: me, state: S, ...(token ? { token } : {}) });
   if (a.do === "create") {
     if (await store.count(60000) >= 20) fail("Gerade entstehen sehr viele Räume, versuch es gleich nochmal");
     await store.clean();
-    const token = crypto.randomUUID(), S = lobby([clean(a.name)]), tokens = [await hash(token)];
+    const token = crypto.randomUUID(), S = lobby([clean(a.name)]), tokens = [await seal(token)];
     for (let n = 0; n < 5; n++) {
       const code = Array.from({ length: 5 }, () => ABC[rnd(32)]).join("");
       if (await store.insert({ code, state: S, tokens })) return { out: out(code, S, 1, 0, token) };
@@ -111,11 +122,12 @@ export async function handle(a, store) {
   for (let n = 0; n < 6; n++) {
     const row = await store.get(code);
     if (!row) fail("Diesen Raum gibt es nicht (mehr)");
-    const S = row.state; let tokens = row.tokens, me = tokens.indexOf(key), token;
+    const S = row.state; let tokens = row.tokens, me = tokens.findIndex((t) => t.split("|")[0] === key), token;
+    const before = S.phase;
     if (a.do === "join" && me < 0) {
       if (S.phase !== "lobby") fail("In diesem Raum läuft schon ein Spiel");
       if (S.p.length > 4) fail("Der Raum ist voll");
-      token = crypto.randomUUID(); tokens = [...tokens, await hash(token)]; me = S.p.length;
+      token = crypto.randomUUID(); tokens = [...tokens, await seal(token)]; me = S.p.length;
       let name = clean(a.name), k = 2; const base = name.slice(0, 11);
       while (S.p.some((p) => p.n.toLowerCase() === name.toLowerCase())) name = `${base} ${k++}`;
       S.p.push(player(name));
@@ -132,7 +144,7 @@ export async function handle(a, store) {
         if (!S.p.length) { await store.remove(code); return { out: { left: true } }; }
       } else play(S, me, a, Date.now() - Date.parse(row.updated_at));
     }
-    if (await store.update(code, row.version, S, tokens)) return { out: a.do === "leave" ? { left: true } : out(code, S, row.version + 1, me, token), ping: code };
+    if (await store.update(code, row.version, S, tokens)) return { results: before !== "over" && S.phase === "over" ? results(S, tokens) : [], out: a.do === "leave" ? { left: true } : out(code, S, row.version + 1, me, token), ping: code };
   }
   fail("Gerade ist viel los, versuch es nochmal");
 }

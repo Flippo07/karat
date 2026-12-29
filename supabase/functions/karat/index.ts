@@ -18,15 +18,27 @@ const store = {
   update: async (code, v, state, tokens) => (await db(`?code=eq.${code}&version=eq.${v}`, "PATCH", { state, tokens, version: v + 1, updated_at: new Date().toISOString() })).length === 1,
   remove: (code) => db(`?code=eq.${code}`, "DELETE"),
 };
+async function account(token) {
+  if (typeof token !== "string" || token.length > 3000) return null;
+  const r = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: `Bearer ${token}` } });
+  return r.ok ? (await r.json()).id : null;
+}
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const send = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: cors });
   if (req.method !== "POST") return send({ error: "Nur POST" }, 405);
   try {
     const text = await req.text();
-    if (text.length > 2000) return send({ error: "Anfrage zu groß" }, 413);
+    if (text.length > 5000) return send({ error: "Anfrage zu groß" }, 413);
     let body; try { body = JSON.parse(text); } catch { return send({ error: "Ungültige Anfrage" }, 400); }
-    const { out, ping } = await handle(body, store);
+    const uid = body?.account ? await account(body.account) : null;
+    if (body?.do === "delete-account") {
+      if (!uid) return send({ error: "Bitte melde dich neu an" }, 401);
+      const r = await fetch(`${URL_}/auth/v1/admin/users/${uid}`, { method: "DELETE", headers: H });
+      return r.ok ? send({ deleted: true }) : send({ error: "Das Konto konnte nicht gelöscht werden" }, 500);
+    }
+    const { out, ping, results = [] } = await handle(body, store, uid);
+    await Promise.all(results.map((r) => fetch(`${URL_}/rest/v1/rpc/record_result`, { method: "POST", headers: H, body: JSON.stringify({ p_user: r.uid, p_score: r.score, p_won: r.won }) }).then((x) => { if (!x.ok) console.error("stats", x.status); }, () => {})));
     // Nur ein Weckruf ohne Spielinhalt: Den Stand holt sich jedes Gerät danach selbst mit seinem Schlüssel.
     if (ping) await fetch(`${URL_}/realtime/v1/api/broadcast`, { method: "POST", headers: H, body: JSON.stringify({ messages: [{ topic: `raum-${ping}`, event: "neu", payload: {} }] }) }).catch(() => {});
     return send(out);

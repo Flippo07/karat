@@ -67,6 +67,10 @@ button{cursor:pointer;font-weight:600}button:disabled{cursor:default}
 .net{background:var(--bg);border-radius:24px;padding:18px;display:grid;gap:10px;box-shadow:0 1px 2px var(--shc),0 8px 24px var(--shc)}.net p{color:var(--soft);margin-top:-6px}.net input{background:var(--fill);box-shadow:none}.net button{border-radius:99px;border-color:transparent;background:var(--fill)}.net .main{background:var(--ink)}.net label{font-weight:600;margin-bottom:-6px}
 .duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}.duo>button{min-height:50px}.duo form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.duo form input{min-height:50px;font-weight:600}
 .err{color:var(--c0)!important;font-weight:600;margin:0!important}.err:empty{display:none}.big{letter-spacing:.12em}.who{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--bg);border-radius:16px;margin-top:8px;font-weight:600;box-shadow:0 1px 3px var(--shc)}.who i{width:16px;height:20px;border-radius:7px}.who small{margin-left:auto;color:var(--soft);font-weight:400;font-size:14px}.row button:disabled{opacity:.55}
+#acc{position:absolute;z-index:2;top:calc(env(safe-area-inset-top,0px) + 14px);right:max(16px,env(safe-area-inset-right,0px));border-radius:99px;border-color:#ffffff66;background:light-dark(#ffffffd9,#1a1f29d9);padding:0 20px;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auth{display:grid;gap:10px}.auth label{font-weight:600;margin-bottom:-5px}.auth input{width:100%;min-height:48px;font:inherit;color:inherit;border:0;border-radius:14px;background:var(--fill);padding:0 14px}.auth button{border-radius:99px;border-color:transparent;background:var(--fill)}.auth .main{background:var(--ink);margin-top:6px}.auth .quiet{background:none}.auth button:disabled{opacity:.55}.hint{font-size:14px;color:var(--soft)}.good{color:light-dark(#1c6b45,#7fd6a8);font-weight:600}
+.seg2{display:grid;grid-template-columns:1fr 1fr;background:var(--fill);border-radius:99px;padding:3px}.auth .seg2 button{background:none}.auth .seg2 [aria-pressed=true]{background:light-dark(#fff,#465063);box-shadow:0 2px 8px var(--shc)}.or{text-align:center;color:var(--soft);font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:4px}.stats div{background:var(--fill);border-radius:16px;padding:12px 6px;text-align:center;font-size:14px;color:var(--soft)}.stats b{display:block;font-size:26px;line-height:1.2;color:var(--ink)}
 dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);padding:22px;width:min(560px,calc(100vw - 32px));max-height:86vh;overflow:auto}dialog::backdrop{background:#0b1020a8}
 dialog ol{padding-left:22px;margin:12px 0}dialog li{margin-bottom:9px}
 .opt{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer}.opt span{flex:1}.opt small{display:block;color:var(--soft);font-size:14px}
@@ -179,8 +183,64 @@ function act(o){if(NET){send({do:'place',o,roll:S.roll,phase:S.phase});return}hi
 function undo(){if(!hist.length)return;S=JSON.parse(hist.pop());note='';step()}
 
 /* Online-Verbindung */
+let me=null,ways={},stat=null,cardMode='';
+const nameOf=u=>(u.user_metadata?.full_name||u.user_metadata?.name||'').trim();
+let libP;const lib=()=>libP??=(window.supabase?Promise.resolve():new Promise((ok,no)=>{const t=document.createElement('script');t.src=API.lib||'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';t.onload=ok;t.onerror=()=>{libP=null;no(new Error('Bibliothek nicht geladen'))};document.head.append(t)}))
+  .then(()=>{if(sb)return;sb=window.supabase.createClient(API.base,API.key);
+    sb.auth.onAuthStateChange((ev,ses)=>{const u=ses?.user||null,neu=u&&(!me||me.id!==u.id);me=u;
+      if(neu){stat=null;if(nameOf(u)&&(!nick()||nick()==='Gast'))put('nick',nameOf(u).slice(0,14))}
+      setTimeout(()=>{if(ev==='PASSWORD_RECOVERY')auth('new');else if(ev==='SIGNED_OUT'){stat=null}
+        if(screen==='start')render();if(me&&!stat)loadStat()},0)})});
+async function loadStat(){const id=me?.id;if(!id)return;const {data,error}=await sb.from('stats').select('games,wins,best').maybeSingle();if(me?.id!==id||error)return;stat=data||{games:0,wins:0,best:null};if(dlg.open&&cardMode==='account')auth('account')}
+const jwt=async()=>me?(await sb.auth.getSession()).data.session?.access_token:undefined;
+/* Anmeldung: gleiche Regeln wie bei Uni Do */
+const pwOk=p=>p.length>=9&&/[^A-Za-z0-9ÄÖÜäöüß\s]/.test(p);
+function plain(e){const m=e?.message||String(e||'');
+  if(/invalid login credentials/i.test(m))return 'E-Mail oder Passwort ist falsch.';
+  if(/already registered|already exists/i.test(m))return 'Für diese E-Mail gibt es schon ein Konto. Wechsle zu „Anmelden“.';
+  if(/email not confirmed/i.test(m))return 'Bitte bestätige zuerst deine E-Mail-Adresse. Den Link findest du in deinem Postfach oder im Spam.';
+  if(/rate limit|too many|security purposes/i.test(m))return 'Zu viele Versuche. Warte kurz und probier es noch mal.';
+  if(/not authorized|sending/i.test(m))return 'Die E-Mail konnte gerade nicht verschickt werden.';
+  if(/different from the old/i.test(m))return 'Das neue Passwort muss sich vom alten unterscheiden.';
+  if(/password/i.test(m))return 'Das Passwort ist zu kurz oder zu schwach.';
+  if(/validate email|invalid.*email|email.*invalid/i.test(m))return 'Bitte gib eine gültige E-Mail-Adresse ein.';
+  if(/fetch|network|geladen/i.test(m))return 'Keine Verbindung, bitte prüf dein Internet.';
+  return 'Das hat nicht geklappt. Probier es noch mal.'}
+const fld=(id,l,t,ac,ph='',v='')=>`<label for="${id}">${l}</label><input id="${id}" type="${t}" autocomplete="${ac}" placeholder="${ph}" value="${esc(v)}"${t==='email'?' autocapitalize="off" spellcheck="false"':''}>`;
+const RULE='<p class="hint">Mindestens 9 Zeichen und ein Satz- oder Sonderzeichen</p>';
+function auth(mode,text='',good=false){
+  const mail=$('#a-mail')?.value||'';cardMode=mode;
+  const seg=['login','signup'].includes(mode)?`<div class="seg2" role="group" aria-label="Anmelden oder registrieren">${[['login','Anmelden'],['signup','Registrieren']].map(([m,t])=>`<button type="button" data-auth="${m}" aria-pressed="${m===mode}">${t}</button>`).join('')}</div>`:'';
+  const T={login:'Willkommen zurück',signup:'Neues Konto',forgot:'Passwort vergessen?',new:'Neues Passwort',account:nameOf(me||{})||'Dein Konto',name:'Dein Name',gone:'Konto löschen?'}[mode];
+  const send=t=>`<button class="main" id="a-go">${t}</button>`,back=(m,t='Zurück')=>`<button type="button" class="quiet" data-auth="${m}">${t}</button>`;
+  const google=t=>ways.google?`<div class="or">oder</div><button type="button" id="a-google">Mit Google ${t}</button>`:'';
+  const B={login:()=>fld('a-mail','E-Mail','email','email','deine@email.de',mail)+fld('a-pw','Passwort','password','current-password')+send('Anmelden')+back('forgot','Passwort vergessen?')+google('anmelden'),
+   signup:()=>fld('a-name','Name (optional)','text','given-name','Vorname oder Spitzname')+fld('a-mail','E-Mail','email','email','deine@email.de',mail)+fld('a-pw','Passwort','password','new-password')+RULE+fld('a-pw2','Passwort wiederholen','password','new-password')+send('Konto erstellen')+google('registrieren')+'<p class="hint">Gespeichert werden deine E-Mail, dein Name, dein verschlüsseltes Passwort und deine Online-Ergebnisse, bei Supabase in Frankfurt. Du kannst dein Konto jederzeit löschen.</p>',
+   forgot:()=>'<p>Wir schicken dir einen Link, mit dem du ein neues Passwort festlegst.</p>'+fld('a-mail','E-Mail','email','email','deine@email.de',mail)+send('Link senden')+back('login'),
+   new:()=>fld('a-pw','Neues Passwort','password','new-password')+RULE+fld('a-pw2','Passwort wiederholen','password','new-password')+send('Passwort speichern')+(me?back('account'):''),
+   name:()=>fld('a-name','So sehen dich die anderen','text','given-name','',nameOf(me))+send('Speichern')+back('account'),
+   gone:()=>'<p>Dein Konto und deine Statistik werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>'+send('Endgültig löschen')+back('account','Abbrechen'),
+   account:()=>`<p class="hint">${esc(me.email||'')}</p><div class="stats">${[['Spiele',stat?.games],['Siege',stat?.wins],['Bestwert',stat?.best]].map(([l,v])=>`<div><b>${v??'–'}</b>${l}</div>`).join('')}</div><button type="button" class="main" id="close">Fertig</button><button type="button" data-auth="name">Name ändern</button><button type="button" data-auth="new">Passwort ${me.app_metadata?.providers?.includes('email')===false?'festlegen':'ändern'}</button><button type="button" id="a-out">Abmelden</button>`+back('gone','Konto löschen')}[mode]();
+  show(`<form id="af" class="auth" novalidate><h2>${esc(T)}</h2>${seg}${text?`<p class="${good?'good':'err'}" role="status">${esc(text)}</p>`:''}${B}${mode==='account'||mode==='gone'||mode==='name'?'':'<button type="button" class="quiet" id="close">Schließen</button>'}</form>`)}
+async function submitAuth(){
+  const v=k=>$('#a-'+k)?.value??'',mail=v('mail').trim(),pw=v('pw'),mode=cardMode,go=$('#a-go'),home_=location.origin+location.pathname;
+  const say=(t,ok)=>{let p=$('#af [role=status]');if(!p){p=document.createElement('p');p.setAttribute('role','status');go.before(p)}p.className=ok?'good':'err';p.textContent=t};
+  if('login signup forgot'.includes(mode)&&!/^\S+@\S+\.\S+$/.test(mail))return say('Bitte gib eine gültige E-Mail-Adresse ein.');
+  if(mode==='login'&&!pw)return say('Bitte gib dein Passwort ein.');
+  if(mode==='signup'||mode==='new'){if(!pwOk(pw))return say('Das Passwort braucht mindestens 9 Zeichen und ein Satz- oder Sonderzeichen.');if(pw!==v('pw2'))return say('Die beiden Passwörter sind nicht gleich.')}
+  go.disabled=true;
+  try{await lib();const A=sb.auth,ok=r=>{if(r.error)throw r.error;return r.data},name=v('name').trim().slice(0,14);
+    if(mode==='login'){ok(await A.signInWithPassword({email:mail,password:pw}));dlg.close()}
+    if(mode==='signup'){const d=ok(await A.signUp({email:mail,password:pw,options:{emailRedirectTo:home_,data:name?{full_name:name}:{}}}));if(name)put('nick',name);
+      if(d.session)dlg.close();else auth('login','Fast fertig: Bestätige den Link in deiner E-Mail und melde dich dann hier an. Schau auch im Spam-Ordner nach.',true)}
+    if(mode==='forgot'){ok(await A.resetPasswordForEmail(mail,{redirectTo:home_}));say('Wenn es zu dieser Adresse ein Konto gibt, ist der Link unterwegs. Schau auch im Spam-Ordner nach.',true)}
+    if(mode==='new'){ok(await A.updateUser({password:pw}));auth('account','Dein Passwort ist gespeichert.',true)}
+    if(mode==='name'){me=ok(await A.updateUser({data:{full_name:name}})).user;if(name)put('nick',name);auth('account','Dein Name ist gespeichert.',true)}
+    if(mode==='gone'){await call({do:'delete-account',account:await jwt()});await A.signOut({scope:'local'});dlg.close()}
+    if(screen==='start')render()
+  }catch(e){say(e.known?e.message:plain(e))}finally{if(go.isConnected)go.disabled=false}}
 async function call(b){const r=await fetch(API.url,{method:'POST',headers:{'Content-Type':'application/json',apikey:API.key},body:JSON.stringify(b)});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Der Server antwortet nicht'),{known:r.status===400});return j}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Der Server antwortet nicht'),{known:r.status===400||r.status===401});return j}
 const why=e=>e.known?e.message:'Keine Verbindung, bitte prüf dein Internet';
 function take(o){
   if(!NET||o.code!==NET.code||o.version<=NET.v)return;
@@ -198,15 +258,17 @@ async function send(b){
 async function refresh(){const n=NET;if(!n)return;beat=Date.now();
   try{const o=await call({do:'get',code:n.code,token:n.token});if(NET===n){if(err){err='';if(!rolling)render()}take(o)}}
   catch(e){if(NET!==n)return;if(e.known){put('net',null);quit();err=e.message;render()}else{err=why(e);if(!rolling)render()}}}
+if(API){const h=location.hash,back=/access_token|error_description/.test(h)||/[?&]code=/.test(location.search);
+  if(back){want=sessionStorage.getItem('tagwerk.want')||'';sessionStorage.removeItem('tagwerk.want');if(/error_description/.test(h)){setTimeout(()=>auth('login','Der Link ist abgelaufen oder ungültig. Fordere einfach einen neuen an.'),0);history.replaceState(null,'',location.pathname)}}
+  fetch(API.base+'/auth/v1/settings',{headers:{apikey:API.key}}).then(r=>r.json()).then(o=>{ways={google:!!o.external?.google}}).catch(()=>{});lib().catch(()=>{})}
 async function listen(){const n=NET;
-  try{if(!window.supabase)await new Promise((ok,no)=>{const t=document.createElement('script');t.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';t.onload=ok;t.onerror=no;document.head.append(t)});
-    if(NET!==n)return;sb??=window.supabase.createClient(API.base,API.key,{auth:{persistSession:false}});
+  try{await lib();if(NET!==n)return;
     chan=sb.channel('raum-'+n.code).on('broadcast',{event:'neu'},refresh).subscribe(st=>{if(st==='SUBSCRIBED')refresh()})}catch{}}
 if(API){setInterval(()=>{if(NET&&!document.hidden&&Date.now()-beat>(chan?.state==='joined'?20000:API.poll||4000))refresh()},Math.min(1000,API.poll||1000));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});addEventListener('online',refresh)}
 function quit(){clearTimeout(timer);clearTimeout(lateT);if(chan)sb?.removeChannel(chan);chan=null;NET=null;S=null;rolling=false;note='';hist=[];screen='start'}
 async function enter(b){if(busy)return;busy=true;err='';document.querySelectorAll('.net button').forEach(e=>e.disabled=true);
-  try{const o=await call(b);clearTimeout(timer);hist=[];note='';fresh='';NET={code:o.code,token:o.token||b.token,seat:o.seat,v:0};take(o);listen();want='';if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
+  try{const o=await call({...b,account:await jwt().catch(()=>undefined)});clearTimeout(timer);hist=[];note='';fresh='';NET={code:o.code,token:o.token||b.token,seat:o.seat,v:0};take(o);listen();want='';if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
   catch(e){err=why(e);if(e.known&&b.do==='get')put('net',null);render()}finally{busy=false}}
 const nick=()=>get('nick','');
 const online=()=>{const o=get('net',null);return `<section class="net"><h3>Online spielen</h3><p>Zwei bis fünf Personen, jeder am eigenen Gerät</p>
@@ -237,7 +299,7 @@ const SCENE=`<svg class="scene" viewBox="0 0 900 340" preserveAspectRatio="xMidY
 ${[[150,292,1.15,3],[262,300,.8,1],[352,296,1,2],[446,306,.7,0]].map(([x,y,k,c])=>`<g transform="translate(${x} ${y}) scale(${k})"><ellipse cx="14" cy="2" rx="74" ry="9" fill="#101830" opacity=".28"/><path d="M-34-118H34L62-78 0 0-62-78z" fill="var(--c${c})" stroke="var(--c${c})" stroke-width="13" stroke-linejoin="round"/><path d="M-34-118L-20-78H-62z" fill="#fff" opacity=".42"/><path d="M-34-118H0L-20-78z" fill="#fff" opacity=".6"/><path d="M0-118L20-78H-20z" fill="#fff" opacity=".26"/><path d="M0-118H34L20-78z" fill="#fff" opacity=".36"/><path d="M34-118L62-78H20z" fill="#fff" opacity=".12"/><path d="M-62-78H-20L0 0z" fill="#fff" opacity=".14"/><path d="M20-78H62L0 0z" fill="#000" opacity=".26"/><path d="M-20-78H20L0 0z" fill="#000" opacity=".07"/></g>`).join('')}</svg>`;
 function start(){
   const g=get('game',null),best=get('best',0);
-  app.innerHTML=`${SCENE}<main class="wrap stack"><div><h1>Karat</h1><p>Würfeln, Zahlen belegen, Reihen schließen. Wer die meisten Steine sammelt, ist im Vorteil.</p></div>
+  app.innerHTML=`${API?`<button id="acc">${me?esc(nameOf(me)||'Konto'):'Anmelden'}</button>`:''}${SCENE}<main class="wrap stack"><div><h1>Karat</h1><p>Würfeln, Zahlen belegen, Reihen schließen. Wer die meisten Steine sammelt, ist im Vorteil.</p></div>
   ${g?'<button class="main" id="cont">Spiel fortsetzen</button>':''}
   ${API&&want?online():''}<section><h3>${API?'An einem Gerät spielen':'Wer spielt mit?'}</h3>${team.map((p,i)=>`<div class="pl"><input type="text" id="n${i}" data-n="${i}" maxlength="14" aria-label="Name ${i+1}" value="${esc(p.n)}"><select id="k${i}" data-k="${i}" aria-label="Art ${i+1}">${[['h','Mensch'],['1','KI, leicht'],['2','KI, clever']].map(([v,t])=>`<option value="${v}"${p.k===v?' selected':''}>${t}</option>`).join('')}</select><button class="quiet" id="d${i}" data-del="${i}" aria-label="${esc(p.n)} entfernen"${team.length<2?' disabled hidden':''}>×</button></div>`).join('')}
   ${team.length<5?'<button id="add" style="margin-top:8px">Mitspieler hinzufügen</button>':''}</section>
@@ -285,12 +347,16 @@ document.addEventListener('click',e=>{
   go:begin,cont(){S=get('game',null);if(!S)return home();hist=[];screen='game';view=Math.max(0,S.p.findIndex(p=>p.k==='h'));step()},
   rules:()=>show(RULES),set:settings,close:()=>dlg.close(),roll:()=>{if(S.phase==='roll'&&!rolling)roll()},undo,skip:()=>act(null),ok:()=>act(pick),
   again(){S.p[S.cur].a=true;roll()},home(){dlg.close();home()},
+  acc:()=>{auth(me?'account':'login');if(me)loadStat()},
+  'a-google':()=>{if(want)sessionStorage.setItem('tagwerk.want',want);lib().then(()=>sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}})).then(r=>{if(r?.error)auth(cardMode,plain(r.error))},e=>auth(cardMode,plain(e)))},
+  'a-out':()=>{sb.auth.signOut({scope:'local'}).finally(()=>{me=null;stat=null;put('nick','');dlg.close();if(screen==='start')render()})},
   mk:()=>enter({do:'create',name:nick()}),rejoin:()=>{const o=get('net',null);if(o)enter({do:'get',...o})},ngo:()=>send({do:'start'}),nagain:()=>send({do:'again'}),nudge:()=>send({do:'nudge'}),
   leave(){dlg.close();send({do:'leave'});put('net',null);quit();render();scrollTo(0,0)},
   copy(){const f=$('#lk');const ok=()=>{t.textContent='Kopiert'};navigator.clipboard?.writeText(f.value).then(ok,()=>f.select())??f.select()},
   menu:()=>show(NET?'<h2>Menü</h2><p style="margin:8px 0 16px">Du spielst im Raum '+esc(NET.code)+'. Das Spiel der anderen läuft weiter, wenn du gehst.</p><div class="stack" style="gap:8px"><button class="main" id="close">Weiterspielen</button><button id="rules">Regeln</button><button id="set">Einstellungen</button><button id="leave">Raum verlassen</button></div>':'<h2>Menü</h2><p style="margin:8px 0 16px">Dein Spielstand bleibt auf diesem Gerät gespeichert.</p><div class="stack" style="gap:8px"><button class="main" id="close">Weiterspielen</button><button id="rules">Regeln</button><button id="set">Einstellungen</button><button id="home">Zum Startbildschirm</button></div>'),
   add(){const n=['Mika','Juna','Levi','Romy','Enno'].find(n=>!team.some(p=>p.n===n));team.push({n,k:'2'});put('team',team);render()}}[t.id];
   if(go){go();return}
+  if(d.auth){auth(d.auth);return}
   if(d.del){team.splice(+d.del,1);put('team',team);render()}
   else if(d.v){view=+d.v;pick=null;render()}
   else if(d.c){const [r,i]=d.c.split(',').map(Number),o=options().find(o=>o.r===r&&o.i===i);
@@ -308,7 +374,7 @@ document.addEventListener('keydown',e=>{
   if(S.phase==='roll'&&human(S.cur)&&!rolling){e.preventDefault();if(!e.repeat)roll()}
   else if(S.phase==='color'&&S.hit&&human(S.cur)&&$('#skip')){e.preventDefault();if(!e.repeat)act(null)}
   else if(!e.target.closest('button')||e.repeat)e.preventDefault()});
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='jf')enter({do:'join',code:$('#code').value,name:nick()})});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='af')submitAuth();if(e.target.id==='jf')enter({do:'join',code:$('#code').value,name:nick()})});
 addEventListener('hashchange',()=>{const m=location.hash.match(/^#raum-([A-Za-z2-9]{5})$/);if(m&&API&&!NET){want=m[1].toUpperCase();screen='start';clearTimeout(timer);document.activeElement?.blur();render()}});
 document.addEventListener('input',e=>{const d=e.target.dataset;
   if(e.target.id==='nick')put('nick',e.target.value);if(e.target.id==='code')e.target.value=e.target.value.toUpperCase();

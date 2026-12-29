@@ -14,4 +14,8 @@ Nach einer Änderung an `spiel.html` einmal `sh build.sh` ausführen.
 
 ## Online-Räume
 
-Der Server würfelt und prüft jeden Zug. Räume, in denen drei Tage nichts passiert, werden gelöscht. Gespeichert werden nur der gewählte Name und der Spielstand.
+Der Server würfelt und prüft jeden Zug. Räume, in denen drei Tage nichts passiert, werden gelöscht. Gespeichert werden der gewählte Name und der Spielstand.
+
+## Konto (freiwillig)
+
+Anmeldung mit E-Mail und Passwort, dazu Google, sobald es in Supabase eingeschaltet ist. Mit Konto werden online beendete Spiele, Siege und der Bestwert gezählt (Tabelle `stats`, nur für das eigene Konto lesbar). Wer sein Konto löscht, löscht auch die Statistik.
